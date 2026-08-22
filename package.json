@@ -12,10 +12,12 @@
     "@google/generative-ai": "^0.24.0",
     "@hookform/resolvers": "^3.10.0",
     "@neondatabase/serverless": "^0.10.4",
+    "bcryptjs": "^3.0.3",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "drizzle-orm": "^0.38.4",
     "html2canvas": "^1.4.1",
+    "jose": "^6.2.10",
     "jspdf": "^2.5.2",
     "lucide-react": "^0.475.0",
     "next": "^15.1.7",
@@ -29,6 +31,7 @@
     "zod": "^3.24.2"
   },
   "devDependencies": {
+    "@types/bcryptjs": "^2.4.6",
     "@types/node": "^22.13.4",
     "@types/pg": "^8.11.11",
     "@types/react": "^19.0.10",

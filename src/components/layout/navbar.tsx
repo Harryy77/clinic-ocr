@@ -2,30 +2,59 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   FileText,
   Users,
   UploadCloud,
   Search,
-  Settings,
   Sparkles,
   Activity,
   Plus,
+  Shield,
+  Stethoscope,
+  LogOut,
+  User,
+  ShieldAlert,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { ApiKeyModal } from "@/components/settings/api-key-modal";
+import { getCurrentUserAction, logoutAction } from "@/actions/auth";
+import { SafeUser } from "@/types/user";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
 
 export function Navbar() {
   const pathname = usePathname();
+  const router = useRouter();
   const [settingsOpen, setSettingsOpen] = React.useState(false);
+  const [currentUser, setCurrentUser] = React.useState<SafeUser | null>(null);
+
+  React.useEffect(() => {
+    getCurrentUserAction().then((u) => {
+      setCurrentUser(u);
+    });
+  }, [pathname]);
+
+  // Don't render Navbar on Login page
+  if (pathname === "/login") {
+    return null;
+  }
+
+  const handleLogout = async () => {
+    toast.info("Signing out of ClinicOCR...");
+    await logoutAction();
+  };
 
   const navItems = [
     { label: "Dashboard", href: "/", icon: Activity },
     { label: "Patients", href: "/patients", icon: Users },
-    { label: "Digitize Prescription", href: "/upload", icon: UploadCloud },
+    { label: "Digitize Rx", href: "/upload", icon: UploadCloud },
     { label: "Search", href: "/search", icon: Search },
+    ...(currentUser?.role === "admin"
+      ? [{ label: "Team & Access", href: "/team", icon: Shield }]
+      : []),
   ];
 
   return (
@@ -82,8 +111,28 @@ export function Navbar() {
               </nav>
             </div>
 
-            {/* Quick Actions & Settings */}
-            <div className="flex items-center space-x-2.5">
+            {/* Quick Actions, User Profile & Settings */}
+            <div className="flex items-center space-x-3">
+              {currentUser && (
+                <div className="hidden lg:flex items-center space-x-2.5 pl-2 border-l border-slate-200">
+                  <div className="h-8 w-8 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-xs">
+                    {currentUser.name.charAt(0)}
+                  </div>
+                  <div className="flex flex-col text-left">
+                    <span className="text-xs font-bold text-slate-800 leading-tight">
+                      {currentUser.name}
+                    </span>
+                    <span className="text-[10px] text-slate-500 font-medium capitalize flex items-center gap-1">
+                      {currentUser.role === "admin" ? (
+                        <span className="text-purple-700 font-semibold">Admin (Owner)</span>
+                      ) : (
+                        <span>{currentUser.role}</span>
+                      )}
+                    </span>
+                  </div>
+                </div>
+              )}
+
               <Button
                 variant="outline"
                 size="sm"
@@ -100,6 +149,18 @@ export function Navbar() {
                   <span>Upload Rx</span>
                 </Button>
               </Link>
+
+              {currentUser && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleLogout}
+                  className="h-9 px-2 text-slate-500 hover:text-red-600 hover:bg-red-50 text-xs"
+                  title="Sign out of ClinicOCR"
+                >
+                  <LogOut className="h-4 w-4" />
+                </Button>
+              )}
             </div>
           </div>
         </div>
@@ -118,7 +179,7 @@ export function Navbar() {
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "flex flex-col items-center py-1 px-3 text-[10px] font-medium transition-colors",
+                  "flex flex-col items-center py-1 px-2.5 text-[10px] font-medium transition-colors",
                   isActive ? "text-blue-600 font-bold" : "text-slate-500"
                 )}
               >
@@ -127,6 +188,16 @@ export function Navbar() {
               </Link>
             );
           })}
+          {currentUser && (
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="flex flex-col items-center py-1 px-2.5 text-[10px] font-medium text-red-500"
+            >
+              <LogOut className="h-4 w-4 mb-0.5" />
+              <span>Logout</span>
+            </button>
+          )}
         </div>
       </header>
 
