@@ -6,6 +6,28 @@ import { prescriptions as prescriptionsTable, patients as patientsTable } from "
 import { eq, desc, ilike, or } from "drizzle-orm";
 import { Prescription, PrescriptionWithPatient, MedicineItem } from "@/types/prescription";
 
+function safeJsonArray<T = any>(val: any): T[] {
+  if (Array.isArray(val)) return val;
+  if (typeof val === "string") {
+    try {
+      const parsed = JSON.parse(val);
+      if (Array.isArray(parsed)) return parsed;
+      if (parsed) return [parsed];
+    } catch (e) {}
+  }
+  return [];
+}
+
+function safeIsoString(dateVal: any): string {
+  if (!dateVal) return new Date().toISOString();
+  if (dateVal instanceof Date) return dateVal.toISOString();
+  try {
+    return new Date(dateVal).toISOString();
+  } catch (e) {
+    return new Date().toISOString();
+  }
+}
+
 export async function getPrescriptionsAction(): Promise<PrescriptionWithPatient[]> {
   const db = getDb();
 
@@ -22,9 +44,9 @@ export async function getPrescriptionsAction(): Promise<PrescriptionWithPatient[
 
       return rows.map(({ prescription, patient }) => ({
         ...prescription,
-        medicines_json: Array.isArray(prescription.medicines_json) ? prescription.medicines_json : [],
-        tags: Array.isArray(prescription.tags) ? prescription.tags : [],
-        created_at: prescription.created_at.toISOString(),
+        medicines_json: safeJsonArray(prescription.medicines_json),
+        tags: safeJsonArray<string>(prescription.tags),
+        created_at: safeIsoString(prescription.created_at),
         patient: patient
           ? {
               id: patient.id,
@@ -59,6 +81,8 @@ export async function getPrescriptionsAction(): Promise<PrescriptionWithPatient[
 }
 
 export async function getPrescriptionByIdAction(id: string): Promise<PrescriptionWithPatient | null> {
+  if (!id) return null;
+  const cleanId = id.trim();
   const db = getDb();
 
   if (db) {
@@ -70,16 +94,16 @@ export async function getPrescriptionByIdAction(id: string): Promise<Prescriptio
         })
         .from(prescriptionsTable)
         .leftJoin(patientsTable, eq(prescriptionsTable.patient_id, patientsTable.id))
-        .where(eq(prescriptionsTable.id, id))
+        .where(eq(prescriptionsTable.id, cleanId))
         .limit(1);
 
       if (rows.length > 0) {
         const { prescription, patient } = rows[0];
         return {
           ...prescription,
-          medicines_json: Array.isArray(prescription.medicines_json) ? prescription.medicines_json : [],
-          tags: Array.isArray(prescription.tags) ? prescription.tags : [],
-          created_at: prescription.created_at.toISOString(),
+          medicines_json: safeJsonArray(prescription.medicines_json),
+          tags: safeJsonArray<string>(prescription.tags),
+          created_at: safeIsoString(prescription.created_at),
           patient: patient
             ? {
                 id: patient.id,
@@ -96,7 +120,7 @@ export async function getPrescriptionByIdAction(id: string): Promise<Prescriptio
     }
   }
 
-  const pr = memoryDb.getPrescriptionById(id);
+  const pr = memoryDb.getPrescriptionById(cleanId);
   if (!pr) return null;
   const patient = memoryDb.getPatientById(pr.patient_id);
   return {
@@ -141,43 +165,38 @@ export async function savePrescriptionAction(data: {
           doctor_notes: data.doctor_notes || null,
           tags: data.tags || [],
           important: Boolean(data.important),
-          ocr_confidence: data.ocr_confidence ?? null,
+          ocr_confidence: data.ocr_confidence ?? 0.85,
         })
         .returning();
 
-      revalidatePath("/dashboard");
       revalidatePath(`/patients/${data.patient_id}`);
-      revalidatePath("/prescriptions");
+      revalidatePath("/patients");
+      revalidatePath("/dashboard");
+      revalidatePath("/");
 
       return {
         ...inserted,
-        medicines_json: Array.isArray(inserted.medicines_json) ? inserted.medicines_json : [],
-        tags: Array.isArray(inserted.tags) ? inserted.tags : [],
-        created_at: inserted.created_at.toISOString(),
+        medicines_json: safeJsonArray(inserted.medicines_json),
+        tags: safeJsonArray<string>(inserted.tags),
+        created_at: safeIsoString(inserted.created_at),
       };
     } catch (err) {
-      console.warn("DB insert failed, falling back to memory:", err);
+      console.warn("DB insert prescription failed, using memory DB:", err);
     }
   }
 
-  const created = memoryDb.createPrescription({
-    patient_id: data.patient_id,
-    image_url: data.image_url,
-    raw_ocr: data.raw_ocr,
-    corrected_text: data.corrected_text,
-    ai_summary: data.ai_summary,
-    medicines_json: data.medicines_json,
-    doctor_notes: data.doctor_notes || null,
+  const saved = memoryDb.createPrescription({
+    ...data,
+    doctor_notes: data.doctor_notes || undefined,
     tags: data.tags || [],
     important: Boolean(data.important),
-    ocr_confidence: data.ocr_confidence ?? 90,
+    ocr_confidence: data.ocr_confidence ?? 0.85,
   });
-
-  revalidatePath("/dashboard");
   revalidatePath(`/patients/${data.patient_id}`);
-  revalidatePath("/prescriptions");
-
-  return created;
+  revalidatePath("/patients");
+  revalidatePath("/dashboard");
+  revalidatePath("/");
+  return saved;
 }
 
 export async function updatePrescriptionAction(
@@ -195,26 +214,31 @@ export async function updatePrescriptionAction(
 
   if (db) {
     try {
+      const updateData: any = {};
+      if (data.corrected_text !== undefined) updateData.corrected_text = data.corrected_text;
+      if (data.ai_summary !== undefined) updateData.ai_summary = data.ai_summary;
+      if (data.medicines_json !== undefined) updateData.medicines_json = data.medicines_json;
+      if (data.doctor_notes !== undefined) updateData.doctor_notes = data.doctor_notes;
+      if (data.tags !== undefined) updateData.tags = data.tags;
+      if (data.important !== undefined) updateData.important = data.important;
+
       const [updated] = await db
         .update(prescriptionsTable)
-        .set({
-          ...(data.corrected_text !== undefined ? { corrected_text: data.corrected_text } : {}),
-          ...(data.ai_summary !== undefined ? { ai_summary: data.ai_summary } : {}),
-          ...(data.medicines_json !== undefined ? { medicines_json: data.medicines_json } : {}),
-          ...(data.doctor_notes !== undefined ? { doctor_notes: data.doctor_notes } : {}),
-          ...(data.tags !== undefined ? { tags: data.tags } : {}),
-          ...(data.important !== undefined ? { important: data.important } : {}),
-        })
+        .set(updateData)
         .where(eq(prescriptionsTable.id, id))
         .returning();
 
       revalidatePath(`/prescriptions/${id}`);
+      revalidatePath(`/patients/${updated.patient_id}`);
+      revalidatePath("/patients");
       revalidatePath("/dashboard");
+      revalidatePath("/");
+
       return {
         ...updated,
-        medicines_json: Array.isArray(updated.medicines_json) ? updated.medicines_json : [],
-        tags: Array.isArray(updated.tags) ? updated.tags : [],
-        created_at: updated.created_at.toISOString(),
+        medicines_json: safeJsonArray(updated.medicines_json),
+        tags: safeJsonArray<string>(updated.tags),
+        created_at: safeIsoString(updated.created_at),
       };
     } catch (err) {
       console.warn("DB update failed:", err);
@@ -222,47 +246,26 @@ export async function updatePrescriptionAction(
   }
 
   const updated = memoryDb.updatePrescription(id, data);
-  revalidatePath(`/prescriptions/${id}`);
-  revalidatePath("/dashboard");
+  if (updated) {
+    revalidatePath(`/prescriptions/${id}`);
+    revalidatePath(`/patients/${updated.patient_id}`);
+    revalidatePath("/patients");
+    revalidatePath("/dashboard");
+    revalidatePath("/");
+  }
   return updated;
 }
 
-export async function toggleImportantAction(id: string): Promise<boolean> {
-  const db = getDb();
-
-  if (db) {
-    try {
-      const current = await db
-        .select({ important: prescriptionsTable.important, patient_id: prescriptionsTable.patient_id })
-        .from(prescriptionsTable)
-        .where(eq(prescriptionsTable.id, id))
-        .limit(1);
-
-      if (current.length > 0) {
-        const nextVal = !current[0].important;
-        await db
-          .update(prescriptionsTable)
-          .set({ important: nextVal })
-          .where(eq(prescriptionsTable.id, id));
-
-        revalidatePath(`/prescriptions/${id}`);
-        revalidatePath(`/patients/${current[0].patient_id}`);
-        revalidatePath("/dashboard");
-        return nextVal;
-      }
-    } catch (err) {
-      console.warn("DB toggle failed:", err);
-    }
+export async function toggleImportantAction(
+  id: string,
+  important?: boolean
+): Promise<Prescription | null> {
+  if (important !== undefined) {
+    return updatePrescriptionAction(id, { important });
   }
-
-  const nextVal = memoryDb.toggleImportant(id);
-  const presc = memoryDb.getPrescriptionById(id);
-  if (presc) {
-    revalidatePath(`/prescriptions/${id}`);
-    revalidatePath(`/patients/${presc.patient_id}`);
-    revalidatePath("/dashboard");
-  }
-  return nextVal;
+  const current = await getPrescriptionByIdAction(id);
+  const nextVal = !current?.important;
+  return updatePrescriptionAction(id, { important: nextVal });
 }
 
 export async function deletePrescriptionAction(id: string): Promise<boolean> {
@@ -270,19 +273,28 @@ export async function deletePrescriptionAction(id: string): Promise<boolean> {
 
   if (db) {
     try {
-      await db.delete(prescriptionsTable).where(eq(prescriptionsTable.id, id));
-      revalidatePath("/dashboard");
-      revalidatePath("/prescriptions");
-      return true;
+      const [deleted] = await db
+        .delete(prescriptionsTable)
+        .where(eq(prescriptionsTable.id, id))
+        .returning();
+
+      if (deleted) {
+        revalidatePath(`/patients/${deleted.patient_id}`);
+        revalidatePath("/patients");
+        revalidatePath("/dashboard");
+        revalidatePath("/");
+        return true;
+      }
     } catch (err) {
       console.warn("DB delete failed:", err);
     }
   }
 
-  const success = memoryDb.deletePrescription(id);
+  const ok = memoryDb.deletePrescription(id);
+  revalidatePath("/patients");
   revalidatePath("/dashboard");
-  revalidatePath("/prescriptions");
-  return success;
+  revalidatePath("/");
+  return ok;
 }
 
 export async function searchPrescriptionsAction(query: string): Promise<PrescriptionWithPatient[]> {
@@ -290,30 +302,23 @@ export async function searchPrescriptionsAction(query: string): Promise<Prescrip
   const all = await getPrescriptionsAction();
   if (!q) return all;
 
-  return all.filter((pr) => {
-    const patName = pr.patient?.name.toLowerCase() || "";
-    const patPhone = pr.patient?.phone.toLowerCase() || "";
-    const summary = pr.ai_summary?.toLowerCase() || "";
-    const raw = pr.raw_ocr?.toLowerCase() || "";
-    const corrected = pr.corrected_text?.toLowerCase() || "";
-    const notes = pr.doctor_notes?.toLowerCase() || "";
-    const tagsMatch = pr.tags?.some((t) => t.toLowerCase().includes(q));
-    const medsMatch = pr.medicines_json?.some(
-      (m) =>
+  return all.filter((p) => {
+    const patientMatch =
+      p.patient?.name.toLowerCase().includes(q) ||
+      p.patient?.phone.includes(q);
+
+    const summaryMatch =
+      p.ai_summary.toLowerCase().includes(q) ||
+      p.corrected_text.toLowerCase().includes(q);
+
+    const medicineMatch = p.medicines_json?.some(
+      (m: MedicineItem) =>
         m.name.toLowerCase().includes(q) ||
-        m.dosage.toLowerCase().includes(q) ||
-        m.frequency.toLowerCase().includes(q)
+        (m.instructions && m.instructions.toLowerCase().includes(q))
     );
 
-    return (
-      patName.includes(q) ||
-      patPhone.includes(q) ||
-      summary.includes(q) ||
-      raw.includes(q) ||
-      corrected.includes(q) ||
-      notes.includes(q) ||
-      tagsMatch ||
-      medsMatch
-    );
+    const tagMatch = p.tags?.some((t: string) => t.toLowerCase().includes(q));
+
+    return patientMatch || summaryMatch || medicineMatch || tagMatch;
   });
 }

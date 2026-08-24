@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { getPatientsAction, deletePatientAction } from "@/actions/patients";
 import { Patient, PatientWithPrescriptions } from "@/types/patient";
 import { PatientModal } from "@/components/patients/patient-modal";
@@ -21,11 +22,13 @@ import {
   ChevronRight,
   Plus,
   Loader2,
+  ArrowRight,
 } from "lucide-react";
 import { formatDate } from "@/lib/utils";
 import { toast } from "sonner";
 
 export default function PatientsPage() {
+  const router = useRouter();
   const [patients, setPatients] = React.useState<PatientWithPrescriptions[]>([]);
   const [searchQuery, setSearchQuery] = React.useState("");
   const [isLoading, setIsLoading] = React.useState(true);
@@ -73,6 +76,10 @@ export default function PatientsPage() {
     }
   };
 
+  const handleCardClick = (patientId: string) => {
+    router.push(`/patients/${patientId}`);
+  };
+
   const filtered = patients.filter(
     (p) =>
       p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -81,7 +88,7 @@ export default function PatientsPage() {
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 max-w-7xl mx-auto">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
@@ -90,7 +97,7 @@ export default function PatientsPage() {
             Patient Directory
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Manage your clinic patients and access their digitized prescription histories.
+            Manage your clinic patients and click on any patient to view their complete prescription history.
           </p>
         </div>
 
@@ -155,12 +162,12 @@ export default function PatientsPage() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filtered.map((patient) => (
-            <Link
+            <div
               key={patient.id}
-              href={`/patients/${patient.id}`}
-              className="block group"
+              onClick={() => handleCardClick(patient.id)}
+              className="cursor-pointer group"
             >
-              <Card className="hover:border-blue-400 hover:shadow-md transition-all h-full flex flex-col justify-between">
+              <Card className="hover:border-blue-400 hover:shadow-md transition-all h-full flex flex-col justify-between border-slate-200">
                 <CardContent className="p-5 space-y-4">
                   <div className="flex items-start justify-between">
                     <div className="flex items-center space-x-3">
@@ -181,7 +188,7 @@ export default function PatientsPage() {
                       <button
                         type="button"
                         onClick={(e) => handleEdit(patient, e)}
-                        className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                        className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors border border-slate-100"
                         title="Edit Patient"
                       >
                         <Edit2 className="h-3.5 w-3.5" />
@@ -189,7 +196,7 @@ export default function PatientsPage() {
                       <button
                         type="button"
                         onClick={(e) => handleDelete(patient.id, patient.name, e)}
-                        className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                        className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors border border-slate-100"
                         title="Delete Patient"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -204,7 +211,9 @@ export default function PatientsPage() {
                     </div>
                     <div className="flex items-center space-x-2">
                       <FileText className="h-3.5 w-3.5 text-slate-400" />
-                      <span>{patient.prescriptionCount || 0} Prescriptions Recorded</span>
+                      <span className="font-semibold text-blue-700">
+                        {patient.prescriptionCount || 0} Prescription(s)
+                      </span>
                     </div>
                     {patient.lastVisit && (
                       <div className="flex items-center space-x-2 text-[11px] text-slate-400">
@@ -214,13 +223,13 @@ export default function PatientsPage() {
                     )}
                   </div>
 
-                  <div className="pt-2 flex items-center justify-between text-xs font-semibold text-blue-600 border-t border-slate-100">
-                    <span>View Prescription History</span>
+                  <div className="pt-2 flex items-center justify-between text-xs font-semibold text-blue-600 border-t border-slate-100 group-hover:text-blue-700">
+                    <span>View Prescriptions &amp; Details</span>
                     <ChevronRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" />
                   </div>
                 </CardContent>
               </Card>
-            </Link>
+            </div>
           ))}
         </div>
       )}
